@@ -149,6 +149,19 @@ def validate_blueprints(errors: list[str]) -> list[pathlib.Path]:
             if section not in description:
                 errors.append(f"{rel_path}: Blueprint description missing required section '{section}'.")
 
+        # Find inputs referenced directly in triggers[].entity_id or triggers[].device_id
+        # (Blueprints Updater flags default: [] on direct trigger entity/device inputs as unsafe)
+        direct_trigger_inputs: set[str] = set()
+        triggers_raw = data.get("triggers", [])
+        if isinstance(triggers_raw, list):
+            for trig in triggers_raw:
+                if not isinstance(trig, dict):
+                    continue
+                for key in ("entity_id", "device_id"):
+                    val = trig.get(key)
+                    if isinstance(val, dict) and "__input__" in val:
+                        direct_trigger_inputs.add(str(val["__input__"]))
+
         # Validate inputs and trigger_variables safety
         inputs_raw = bp.get("input", {})
         flat_inputs = iter_inputs(inputs_raw if isinstance(inputs_raw, dict) else {})
@@ -159,12 +172,18 @@ def validate_blueprints(errors: list[str]) -> list[pathlib.Path]:
             if isinstance(selector, dict):
                 if any(k in selector for k in ("action", "condition", "trigger")):
                     disallowed_in_tv.add(input_key)
-                for sel_cfg in selector.values():
-                    if isinstance(sel_cfg, dict) and sel_cfg.get("multiple") is True:
-                        if "default" not in input_def:
-                            errors.append(
-                                f"{rel_path}: Input '{input_key}' uses multiple: true without explicit default."
-                            )
+                if input_key in direct_trigger_inputs:
+                    if "default" in input_def and input_def["default"] in ([], "", None):
+                        errors.append(
+                            f"{rel_path}: Direct trigger input '{input_key}' must be mandatory (cannot default to empty {input_def['default']!r})."
+                        )
+                else:
+                    for sel_cfg in selector.values():
+                        if isinstance(sel_cfg, dict) and sel_cfg.get("multiple") is True:
+                            if "default" not in input_def:
+                                errors.append(
+                                    f"{rel_path}: Input '{input_key}' uses multiple: true without explicit default."
+                                )
 
         tv = data.get("trigger_variables", {})
         if isinstance(tv, dict):

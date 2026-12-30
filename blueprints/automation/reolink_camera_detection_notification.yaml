@@ -48,7 +48,6 @@ blueprint:
             entity:
               domain: binary_sensor
               multiple: true
-          default: []
         input_cooldown_duration:
           name: Detection cooldown duration
           description: Minimum duration in seconds to wait between notification dispatches to prevent duplicate alerts.
