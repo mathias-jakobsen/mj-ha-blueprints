@@ -1,0 +1,535 @@
+#-----------------------------------------------------------#
+#      Blueprint - Automation reload listener
+#      Author: mathias-jakobsen
+#-----------------------------------------------------------#
+
+blueprint:
+  name: "Automation reload listener"
+  author: mathias-jakobsen
+  source_url: https://github.com/mathias-jakobsen/mj-ha-blueprints/blob/main/blueprints/automation/automation_reload_listener.yaml
+  description: |
+    ## Summary
+    Monitors system-wide automation reloads, automation turn-on calls, and Home Assistant startup, relaying targeted lifecycle triggers directly to configured automations with zero external template dependencies.
+
+    ## Key features
+    - Listens to Home Assistant's native `automation_reloaded` event to detect reloads without polling or unfiltered `state_changed` overhead.
+    - Filters reload dispatch by `last_changed` recency (configurable), triggering only the specific automation saved in the UI during single-automation reloads while still triggering all reloaded targets on global reloads.
+    - Optionally detects target automations turned on (`off` to `on`) via filtered `call_service` events (`automation.turn_on` and `automation.toggle`).
+    - Captures Home Assistant startup with a configurable settle delay, allowing integrations and mesh networks to stabilize.
+    - Dispatches direct triggers via `automation.trigger` with conditions evaluated (`skip_condition: false`) exclusively to enabled (`on`) target automations.
+    - Injects execution variable `lifecycle_source` (`startup` or `reload`) directly into downstream automation contexts.
+    - Provides separate target filters (entities, areas, floors, devices, or labels) and delay settings for reload events and system startup.
+    - Prevents self-triggering by filtering out the listener automation entity.
+
+    ## Requirements
+    - Home Assistant 2024.10.0 or newer.
+
+    ## Usage notes
+    - The recommended standard configuration targets automations with a `reload` label for both reload and startup.
+    - When direct trigger is invoked, downstream automations evaluate their top-level conditions natively and can detect lifecycle runs via `trigger is not defined or trigger is none or trigger.platform is none`.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+
+  input:
+    #--- Section: Reload ---#
+    section_reload:
+      name: Reload
+      icon: mdi:reload
+      description: Configure target automations and delay for automation reload events.
+      collapsed: false
+      input:
+        input_target_reload:
+          name: Target automations for reload
+          description: Select specific target automations, areas, floors, devices, or labels to monitor for reload events.
+          default:
+            label_id:
+              - reload
+          selector:
+            target:
+              entity:
+                domain: automation
+        input_reload_delay:
+          name: Reload delay
+          description: Duration in seconds to delay before relaying reload triggers.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 10
+              step: 0.1
+              unit_of_measurement: s
+              mode: slider
+        input_reload_only_changed:
+          name: Trigger only recently reloaded automations
+          description: When enabled, compares each target automation's last_changed timestamp against the reload event time so single-automation UI saves only trigger the modified automation.
+          default: true
+          selector:
+            boolean: {}
+        input_reload_detection_window:
+          name: Reload change detection window
+          description: Maximum age in seconds of an automation's last_changed timestamp relative to the reload event for it to be considered newly reloaded.
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 30
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+        input_reload_on_turn_on:
+          name: Trigger when target automations are turned on
+          description: Automatically trigger target automations when they transition from off to on via automation.turn_on or automation.toggle.
+          default: true
+          selector:
+            boolean: {}
+
+    #--- Section: Startup ---#
+    section_startup:
+      name: Startup
+      icon: mdi:power-cycle
+      description: Configure target automations and settle delay when Home Assistant starts.
+      collapsed: false
+      input:
+        input_startup_enable:
+          name: Enable startup lifecycle trigger
+          description: Automatically trigger configured automations upon Home Assistant startup.
+          default: true
+          selector:
+            boolean: {}
+        input_target_startup:
+          name: Target automations for startup
+          description: Select specific target automations, areas, floors, devices, or labels to trigger when Home Assistant starts up.
+          default:
+            label_id:
+              - reload
+          selector:
+            target:
+              entity:
+                domain: automation
+        input_startup_delay:
+          name: Startup settle delay
+          description: Duration in seconds to wait after Home Assistant start before triggering target automations, allowing integrations and mesh networks to stabilize.
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              unit_of_measurement: s
+              mode: slider
+
+    #--- Section: Debugging ---#
+    section_debugging:
+      name: Debugging
+      icon: mdi:bug-outline
+      description: Diagnostic logging and troubleshooting configuration.
+      collapsed: true
+      input:
+        input_debug_enable:
+          name: Enable debug logging
+          description: Print diagnostic state details under mj_automation_reload_listener.
+          default: false
+          selector:
+            boolean: {}
+
+#-----------------------------------------------------------#
+#      Automation Settings
+#-----------------------------------------------------------#
+mode: queued
+max: 10
+max_exceeded: silent
+trace:
+  stored_traces: 20
+
+#-----------------------------------------------------------#
+#      Trigger Variables
+#-----------------------------------------------------------#
+trigger_variables:
+  config_target_reload: !input input_target_reload
+  config_reload_delay: !input input_reload_delay
+  config_reload_only_changed: !input input_reload_only_changed
+  config_reload_detection_window: !input input_reload_detection_window
+  config_reload_on_turn_on: !input input_reload_on_turn_on
+  config_startup_enable: !input input_startup_enable
+  config_target_startup: !input input_target_startup
+  config_startup_delay: !input input_startup_delay
+
+#-----------------------------------------------------------#
+#      Triggers
+#-----------------------------------------------------------#
+triggers:
+  - alias: "System: Automations reloaded event received"
+    trigger: event
+    event_type: automation_reloaded
+    id: trigger_automation_reloaded
+
+  - alias: "System: Automation turned on service call"
+    trigger: event
+    event_type: call_service
+    event_data:
+      domain: automation
+      service: turn_on
+    id: trigger_automation_turn_on
+
+  - alias: "System: Automation toggled service call"
+    trigger: event
+    event_type: call_service
+    event_data:
+      domain: automation
+      service: toggle
+    id: trigger_automation_toggle
+
+  - alias: "System: Home Assistant start"
+    trigger: homeassistant
+    event: start
+    id: trigger_homeassistant_start
+
+#-----------------------------------------------------------#
+#      Conditions
+#-----------------------------------------------------------#
+conditions:
+  - alias: "Verify: Trigger is enabled startup, reload, or automation turn-on"
+    condition: or
+    conditions:
+      - alias: "Verify: Trigger is Home Assistant start and startup is enabled"
+        condition: and
+        conditions:
+          - alias: "Verify: Trigger ID is trigger_homeassistant_start"
+            condition: trigger
+            id: trigger_homeassistant_start
+          - alias: "Verify: Startup lifecycle handling is enabled"
+            condition: template
+            value_template: "{{ config_startup_enable }}"
+
+      - alias: "Verify: Trigger is native automation_reloaded event"
+        condition: trigger
+        id: trigger_automation_reloaded
+
+      - alias: "Verify: Trigger is automation turn-on or toggle and turn-on handling is enabled"
+        condition: and
+        conditions:
+          - alias: "Verify: Trigger ID is automation turn-on or toggle"
+            condition: trigger
+            id:
+              - trigger_automation_turn_on
+              - trigger_automation_toggle
+          - alias: "Verify: Automation turn-on lifecycle handling is enabled"
+            condition: template
+            value_template: "{{ config_reload_on_turn_on }}"
+
+#-----------------------------------------------------------#
+#      Actions
+#-----------------------------------------------------------#
+actions:
+  #--- Action Variables ---#
+  - alias: "Logic: Resolve execution parameters"
+    variables:
+      debug_logger: "mj_automation_reload_listener.{{ this.entity_id.split('.')[1] if this is not none and this.entity_id is defined else 'default' }}"
+      is_startup: "{{ (trigger.id | default('')) == 'trigger_homeassistant_start' }}"
+      is_reload: "{{ (trigger.id | default('')) == 'trigger_automation_reloaded' }}"
+      is_turn_on: "{{ (trigger.id | default('')) in ['trigger_automation_turn_on', 'trigger_automation_toggle'] }}"
+      reload_event_timestamp: "{{ as_timestamp(now()) }}"
+
+  # Configure debug logger level on both startup and reload
+  - alias: "Log: Set logger debug level"
+    action: logger.set_level
+    enabled: !input input_debug_enable
+    data: "{{ {debug_logger: 'debug'} }}"
+
+  #--- Branch: Dispatch based on trigger type ---#
+  - alias: "Logic: Dispatch lifecycle notification based on trigger type"
+    choose:
+      #=== BRANCH 1: HOME ASSISTANT STARTUP ===#
+      - alias: "Logic: Handle Home Assistant startup trigger"
+        conditions:
+          - alias: "Verify: Trigger is startup"
+            condition: template
+            value_template: "{{ is_startup }}"
+        sequence:
+          - alias: "Log: Record startup trigger initiation"
+            action: system_log.write
+            enabled: !input input_debug_enable
+            data:
+              logger: "{{ debug_logger }}"
+              level: debug
+              message: "[Trigger] Source: Home Assistant startup | Settle delay: {{ config_startup_delay }}s"
+
+          - alias: "Wait: Settle delay for mesh and integration stabilization"
+            if:
+              - alias: "Verify: Startup settle delay is greater than zero"
+                condition: template
+                value_template: "{{ config_startup_delay > 0 }}"
+            then:
+              - alias: "Wait: Delay startup dispatch"
+                delay:
+                  seconds: "{{ config_startup_delay }}"
+
+          - alias: "Logic: Resolve matching enabled startup automations"
+            variables:
+              matching_startup_entities: >-
+                {% set target_map = config_target_startup if config_target_startup is mapping else {} %}
+                {% set resolved = namespace(items=[]) %}
+                {% set raw_entities = target_map.get('entity_id', []) %}
+                {% set resolved.items = resolved.items + ([raw_entities] if raw_entities is string else (raw_entities if raw_entities is iterable else [])) %}
+                {% set raw_floors = target_map.get('floor_id', []) %}
+                {% set floor_list = [raw_floors] if raw_floors is string else (raw_floors if raw_floors is iterable else []) %}
+                {% set resolved.items = resolved.items + (floor_list | map('floor_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_areas = target_map.get('area_id', []) %}
+                {% set area_list = [raw_areas] if raw_areas is string else (raw_areas if raw_areas is iterable else []) %}
+                {% set resolved.items = resolved.items + (area_list | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_devices = target_map.get('device_id', []) %}
+                {% set device_list = [raw_devices] if raw_devices is string else (raw_devices if raw_devices is iterable else []) %}
+                {% set resolved.items = resolved.items + (device_list | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_labels = target_map.get('label_id', []) %}
+                {% set label_list = [raw_labels] if raw_labels is string else (raw_labels if raw_labels is iterable else []) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_devices') | select('iterable') | sum(start=[]) | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_areas') | select('iterable') | sum(start=[]) | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {{ resolved.items | select('string') | select('match', '^automation\\.') | unique | select('is_state', 'on') | reject('eq', this.entity_id) | list }}
+
+          - alias: "Logic: Trigger target automations for startup"
+            if:
+              - alias: "Verify: Matching startup automations exist"
+                condition: template
+                value_template: "{{ matching_startup_entities | count > 0 }}"
+            then:
+              - alias: "Logic: Trigger all startup automations with conditions evaluated"
+                action: automation.trigger
+                continue_on_error: true
+                target:
+                  entity_id: "{{ matching_startup_entities }}"
+                data:
+                  skip_condition: false
+                  variables:
+                    lifecycle_source: startup
+
+              - alias: "Log: Output startup trigger summary"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  logger: "{{ debug_logger }}"
+                  level: debug
+                  message: >-
+                    [Action: Startup dispatch] Triggered {{ matching_startup_entities | count }} automations: {{ matching_startup_entities | join(', ') }}
+
+      #=== BRANCH 2: AUTOMATION RELOAD ===#
+      - alias: "Logic: Handle automation reload trigger"
+        conditions:
+          - alias: "Verify: Trigger is automation reload"
+            condition: template
+            value_template: "{{ is_reload }}"
+        sequence:
+          - alias: "Log: Record reload listener execution"
+            action: system_log.write
+            enabled: !input input_debug_enable
+            data:
+              logger: "{{ debug_logger }}"
+              level: debug
+              message: "[Trigger] Source: Automations reloaded | Delay: {{ config_reload_delay }}s"
+
+          - alias: "Logic: Apply optional reload delay"
+            if:
+              - alias: "Verify: Reload delay duration is greater than zero"
+                condition: template
+                value_template: "{{ config_reload_delay > 0 }}"
+            then:
+              - alias: "Wait: Delay reload execution"
+                delay:
+                  seconds: "{{ config_reload_delay }}"
+
+          - alias: "Logic: Resolve matching enabled reload automations"
+            variables:
+              matching_reload_entities: >-
+                {% set target_map = config_target_reload if config_target_reload is mapping else {} %}
+                {% set resolved = namespace(items=[]) %}
+                {% set raw_entities = target_map.get('entity_id', []) %}
+                {% set resolved.items = resolved.items + ([raw_entities] if raw_entities is string else (raw_entities if raw_entities is iterable else [])) %}
+                {% set raw_floors = target_map.get('floor_id', []) %}
+                {% set floor_list = [raw_floors] if raw_floors is string else (raw_floors if raw_floors is iterable else []) %}
+                {% set resolved.items = resolved.items + (floor_list | map('floor_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_areas = target_map.get('area_id', []) %}
+                {% set area_list = [raw_areas] if raw_areas is string else (raw_areas if raw_areas is iterable else []) %}
+                {% set resolved.items = resolved.items + (area_list | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_devices = target_map.get('device_id', []) %}
+                {% set device_list = [raw_devices] if raw_devices is string else (raw_devices if raw_devices is iterable else []) %}
+                {% set resolved.items = resolved.items + (device_list | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_labels = target_map.get('label_id', []) %}
+                {% set label_list = [raw_labels] if raw_labels is string else (raw_labels if raw_labels is iterable else []) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_devices') | select('iterable') | sum(start=[]) | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set resolved.items = resolved.items + (label_list | map('label_areas') | select('iterable') | sum(start=[]) | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set enabled_targets = resolved.items | select('string') | select('match', '^automation\\.') | unique | select('is_state', 'on') | reject('eq', this.entity_id) | list %}
+                {% if config_reload_only_changed %}
+                  {% set cutoff_timestamp = (reload_event_timestamp | float(0)) - (config_reload_detection_window | float(5)) %}
+                  {% set recently_reloaded = namespace(items=[]) %}
+                  {% for entity_id in enabled_targets %}
+                    {% set entity_state = states[entity_id] %}
+                    {% if entity_state is not none and entity_state.last_changed is defined and as_timestamp(entity_state.last_changed, 0) >= cutoff_timestamp %}
+                      {% set recently_reloaded.items = recently_reloaded.items + [entity_id] %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ recently_reloaded.items }}
+                {% else %}
+                  {{ enabled_targets }}
+                {% endif %}
+
+          - alias: "Logic: Trigger target automations for reload"
+            if:
+              - alias: "Verify: Matching reload automations exist"
+                condition: template
+                value_template: "{{ matching_reload_entities | count > 0 }}"
+            then:
+              - alias: "Logic: Trigger all reload automations with conditions evaluated"
+                action: automation.trigger
+                continue_on_error: true
+                target:
+                  entity_id: "{{ matching_reload_entities }}"
+                data:
+                  skip_condition: false
+                  variables:
+                    lifecycle_source: reload
+
+              - alias: "Log: Output reload trigger summary"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  logger: "{{ debug_logger }}"
+                  level: debug
+                  message: >-
+                    [Action: Reload dispatch] Triggered {{ matching_reload_entities | count }} automations: {{ matching_reload_entities | join(', ') }}
+            else:
+              - alias: "Log: Record reload dispatch with no matching changed targets"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  logger: "{{ debug_logger }}"
+                  level: debug
+                  message: >-
+                    [Action: Reload dispatch] No matching target automations changed within {{ config_reload_detection_window }}s detection window
+
+      #=== BRANCH 3: AUTOMATION TURNED ON / TOGGLED ===#
+      - alias: "Logic: Handle automation turned on or toggled trigger"
+        conditions:
+          - alias: "Verify: Trigger is automation turn-on or toggle"
+            condition: template
+            value_template: "{{ is_turn_on }}"
+        sequence:
+          - alias: "Wait: Allow automation turn-on state transition to settle"
+            delay:
+              milliseconds: 150
+
+          - alias: "Logic: Apply optional reload delay after turn-on"
+            if:
+              - alias: "Verify: Reload delay duration is greater than zero"
+                condition: template
+                value_template: "{{ config_reload_delay > 0 }}"
+            then:
+              - alias: "Wait: Delay turn-on reload execution"
+                delay:
+                  seconds: "{{ config_reload_delay }}"
+
+          - alias: "Logic: Resolve newly enabled target automations"
+            variables:
+              matching_turn_on_entities: >-
+                {% set target_map = config_target_reload if config_target_reload is mapping else {} %}
+                {% set configured = namespace(items=[]) %}
+                {% set raw_entities = target_map.get('entity_id', []) %}
+                {% set configured.items = configured.items + ([raw_entities] if raw_entities is string else (raw_entities if raw_entities is iterable else [])) %}
+                {% set raw_floors = target_map.get('floor_id', []) %}
+                {% set floor_list = [raw_floors] if raw_floors is string else (raw_floors if raw_floors is iterable else []) %}
+                {% set configured.items = configured.items + (floor_list | map('floor_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_areas = target_map.get('area_id', []) %}
+                {% set area_list = [raw_areas] if raw_areas is string else (raw_areas if raw_areas is iterable else []) %}
+                {% set configured.items = configured.items + (area_list | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_devices = target_map.get('device_id', []) %}
+                {% set device_list = [raw_devices] if raw_devices is string else (raw_devices if raw_devices is iterable else []) %}
+                {% set configured.items = configured.items + (device_list | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set raw_labels = target_map.get('label_id', []) %}
+                {% set label_list = [raw_labels] if raw_labels is string else (raw_labels if raw_labels is iterable else []) %}
+                {% set configured.items = configured.items + (label_list | map('label_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set configured.items = configured.items + (label_list | map('label_devices') | select('iterable') | sum(start=[]) | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set configured.items = configured.items + (label_list | map('label_areas') | select('iterable') | sum(start=[]) | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                {% set enabled_configured_targets = configured.items | select('string') | select('match', '^automation\\.') | unique | select('is_state', 'on') | reject('eq', this.entity_id) | list %}
+                {% if enabled_configured_targets | count > 0 %}
+                  {% set service_data = trigger.event.data.service_data | default({}, true) if (trigger.event is defined and trigger.event.data is defined) else {} %}
+                  {% set payload_target = service_data.target | default({}, true) if (service_data.target is defined and service_data.target is mapping) else {} %}
+                  {% set targets_all = (service_data.get('entity_id') == 'all') or (payload_target.get('entity_id') == 'all') %}
+                  {% if targets_all %}
+                    {% set candidate_entities = enabled_configured_targets %}
+                  {% else %}
+                    {% set called = namespace(items=[]) %}
+                    {% for source_map in [service_data, payload_target] %}
+                      {% set s_ent = source_map.get('entity_id') %}
+                      {% set called.items = called.items + (s_ent if s_ent is list else ([s_ent] if (s_ent is string and s_ent != '' and s_ent != 'all') else [])) %}
+                      {% set s_flr = source_map.get('floor_id') %}
+                      {% set flr_list = s_flr if s_flr is list else ([s_flr] if (s_flr is string and s_flr != '') else []) %}
+                      {% set called.items = called.items + (flr_list | map('floor_entities') | select('iterable') | sum(start=[]) | list) %}
+                      {% set s_area = source_map.get('area_id') %}
+                      {% set ar_list = s_area if s_area is list else ([s_area] if (s_area is string and s_area != '') else []) %}
+                      {% set called.items = called.items + (ar_list | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                      {% set s_dev = source_map.get('device_id') %}
+                      {% set dv_list = s_dev if s_dev is list else ([s_dev] if (s_dev is string and s_dev != '') else []) %}
+                      {% set called.items = called.items + (dv_list | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                      {% set s_lbl = source_map.get('label_id') %}
+                      {% set lb_list = s_lbl if s_lbl is list else ([s_lbl] if (s_lbl is string and s_lbl != '') else []) %}
+                      {% set called.items = called.items + (lb_list | map('label_entities') | select('iterable') | sum(start=[]) | list) %}
+                      {% set called.items = called.items + (lb_list | map('label_devices') | select('iterable') | sum(start=[]) | map('device_entities') | select('iterable') | sum(start=[]) | list) %}
+                      {% set called.items = called.items + (lb_list | map('label_areas') | select('iterable') | sum(start=[]) | map('area_entities') | select('iterable') | sum(start=[]) | list) %}
+                    {% endfor %}
+                    {% set candidate_entities = called.items | select('string') | unique | select('in', enabled_configured_targets) | list %}
+                  {% endif %}
+                  {% set cutoff_timestamp = (reload_event_timestamp | float(0)) - 2.0 %}
+                  {% set newly_enabled = namespace(items=[]) %}
+                  {% for entity_id in candidate_entities %}
+                    {% set entity_state = states[entity_id] %}
+                    {% if entity_state is not none and entity_state.last_changed is defined and as_timestamp(entity_state.last_changed, 0) >= cutoff_timestamp %}
+                      {% set newly_enabled.items = newly_enabled.items + [entity_id] %}
+                    {% endif %}
+                  {% endfor %}
+                  {{ newly_enabled.items }}
+                {% else %}
+                  {{ [] }}
+                {% endif %}
+
+          - alias: "Logic: Trigger newly enabled target automations"
+            if:
+              - alias: "Verify: Matching newly enabled automations exist"
+                condition: template
+                value_template: "{{ matching_turn_on_entities | count > 0 }}"
+            then:
+              - alias: "Logic: Trigger newly enabled automations with conditions evaluated"
+                action: automation.trigger
+                continue_on_error: true
+                target:
+                  entity_id: "{{ matching_turn_on_entities }}"
+                data:
+                  skip_condition: false
+                  variables:
+                    lifecycle_source: reload
+
+              - alias: "Log: Output turn-on trigger summary"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  logger: "{{ debug_logger }}"
+                  level: debug
+                  message: >-
+                    [Action: Turn-on dispatch] Triggered {{ matching_turn_on_entities | count }} newly enabled automations: {{ matching_turn_on_entities | join(', ') }}
+            else:
+              - alias: "Log: Record turn-on event with no newly enabled targets"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  logger: "{{ debug_logger }}"
+                  level: debug
+                  message: "[Action: Turn-on dispatch] No configured target automations transitioned from off to on"
+
+    default:
+      - alias: "Log: Record unhandled lifecycle trigger"
+        action: system_log.write
+        enabled: !input input_debug_enable
+        data:
+          logger: "{{ debug_logger }}"
+          level: debug
+          message: "[Default] No lifecycle branch matched trigger ID '{{ trigger.id | default('none') }}'"

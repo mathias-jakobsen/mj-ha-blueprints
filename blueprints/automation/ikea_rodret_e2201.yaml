@@ -1,0 +1,745 @@
+#-----------------------------------------------------------#
+#      Blueprint - IKEA RODRET E2201 wireless dimmer
+#      Author: mathias-jakobsen
+#-----------------------------------------------------------#
+
+blueprint:
+  name: "IKEA RODRET E2201 wireless dimmer"
+  author: mathias-jakobsen
+  source_url: https://github.com/mathias-jakobsen/mj-ha-blueprints/blob/main/blueprints/automation/ikea_rodret_e2201.yaml
+  description: |
+    ## Summary
+    Manages button actions and press events for a single IKEA RODRET (Type E2201) wireless dimmer switch connected via ZHA (Zigbee Home Automation).
+
+    ## Key features
+    - Dedicated action mappings for button 1 (I / on / dim up) and button 2 (O / off / dim down).
+    - Native support for short press (single click), long press (hold), and release events.
+    - Optional virtual double press detection with configurable delay window (instant response when disabled).
+    - Stateless debounce cooldown in single execution mode to eliminate duplicate Zigbee frame retransmissions.
+    - Continuous hold repeat loop with configurable repeat interval and fail-safe release detection.
+    - Top-level device event filtering preventing unrelated Zigbee sensor event contention.
+    - Exports runtime variables `trigger_device_id`, `trigger_area_id`, and `trigger_area_name` for use in button actions.
+    - Optional custom conditions evaluated before executing button actions.
+    - Integrated structured debug logging with standard diagnostic tags.
+
+    ## Requirements
+    - Home Assistant 2024.10.0 or newer.
+    - ZHA (Zigbee Home Automation) integration with a paired IKEA RODRET wireless dimmer.
+
+    ## Usage notes
+    - Select the target IKEA RODRET device.
+    - Configure desired actions for button 1 and button 2.
+    - Enable virtual double press on either button if you want distinct double-click actions (default timeout: 450 ms).
+    - When virtual double press is disabled, single press actions trigger immediately without delay.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+
+  #-----------------------------------------------------------#
+  #      Inputs
+  #-----------------------------------------------------------#
+  input:
+    #--- Section: Device --------------#
+    section_device:
+      name: Device
+      icon: mdi:remote
+      description: Select the IKEA RODRET (E2201) dimmer switch to control in this automation.
+      collapsed: false
+      input:
+        input_zha_device:
+          name: IKEA RODRET device
+          description: Select the IKEA RODRET device to control.
+          selector:
+            device:
+              filter:
+                - integration: zha
+                  manufacturer: "IKEA of Sweden"
+                  model: "RODRET wireless dimmer"
+                - integration: zha
+                  manufacturer: "IKEA of Sweden"
+                  model: "RODRET Dimmer"
+
+    #--- Section: Conditions --------------#
+    section_conditions:
+      name: Conditions
+      icon: mdi:filter-cog
+      description: Conditions that must be met before executing button actions.
+      collapsed: true
+      input:
+        input_custom_conditions_enable:
+          name: Enable custom conditions
+          description: Enable or disable checking custom conditions before executing button actions.
+          default: false
+          selector:
+            boolean: {}
+        input_custom_conditions_conditions:
+          name: Custom conditions
+          description: Conditions that must all be satisfied for button actions to execute.
+          default: []
+          selector:
+            condition: {}
+
+    #--- Section: Button 1 (I - On) --------------#
+    section_button_1:
+      name: "Button 1 (I - On)"
+      icon: mdi:radiobox-marked
+      description: "Action configuration for button 1 (top / I / on / dim up)."
+      collapsed: true
+      input:
+        input_button_1_single:
+          name: Single press action
+          description: Actions to execute on a single press of button 1.
+          default: []
+          selector:
+            action: {}
+        input_button_1_double_enable:
+          name: Enable double press
+          description: Enable virtual double press detection on button 1. When enabled, single press waits for the double press timeout.
+          default: false
+          selector:
+            boolean: {}
+        input_button_1_double:
+          name: Double press action
+          description: Actions to execute on a double press of button 1.
+          default: []
+          selector:
+            action: {}
+        input_button_1_hold:
+          name: Hold action
+          description: Actions to execute when button 1 is held down.
+          default: []
+          selector:
+            action: {}
+        input_button_1_hold_loop:
+          name: Repeat hold action (loop)
+          description: Continuously repeat the hold action while button 1 is held until released.
+          default: false
+          selector:
+            boolean: {}
+        input_button_1_hold_loop_delay:
+          name: Repeat interval
+          description: Time interval in seconds between each repeat while holding button 1.
+          default: 1.0
+          selector:
+            number:
+              min: 0.1
+              max: 10.0
+              step: 0.1
+              unit_of_measurement: s
+              mode: slider
+        input_button_1_release:
+          name: Release action
+          description: Actions to execute when button 1 is released after holding.
+          default: []
+          selector:
+            action: {}
+
+    #--- Section: Button 2 (O - Off) --------------#
+    section_button_2:
+      name: "Button 2 (O - Off)"
+      icon: mdi:radiobox-blank
+      description: "Action configuration for button 2 (bottom / O / off / dim down)."
+      collapsed: true
+      input:
+        input_button_2_single:
+          name: Single press action
+          description: Actions to execute on a single press of button 2.
+          default: []
+          selector:
+            action: {}
+        input_button_2_double_enable:
+          name: Enable double press
+          description: Enable virtual double press detection on button 2. When enabled, single press waits for the double press timeout.
+          default: false
+          selector:
+            boolean: {}
+        input_button_2_double:
+          name: Double press action
+          description: Actions to execute on a double press of button 2.
+          default: []
+          selector:
+            action: {}
+        input_button_2_hold:
+          name: Hold action
+          description: Actions to execute when button 2 is held down.
+          default: []
+          selector:
+            action: {}
+        input_button_2_hold_loop:
+          name: Repeat hold action (loop)
+          description: Continuously repeat the hold action while button 2 is held until released.
+          default: false
+          selector:
+            boolean: {}
+        input_button_2_hold_loop_delay:
+          name: Repeat interval
+          description: Time interval in seconds between each repeat while holding button 2.
+          default: 1.0
+          selector:
+            number:
+              min: 0.1
+              max: 10.0
+              step: 0.1
+              unit_of_measurement: s
+              mode: slider
+        input_button_2_release:
+          name: Release action
+          description: Actions to execute when button 2 is released after holding.
+          default: []
+          selector:
+            action: {}
+
+    #--- Section: Advanced --------------#
+    section_advanced:
+      name: Advanced
+      icon: mdi:cog
+      description: Timing parameters for virtual double press detection and debounce filtering.
+      collapsed: true
+      input:
+        input_double_press_delay:
+          name: Double press delay
+          description: Maximum delay in milliseconds between first and second press to count as a double press.
+          default: 450
+          selector:
+            number:
+              min: 150
+              max: 1000
+              step: 25
+              unit_of_measurement: ms
+              mode: slider
+        input_debounce_delay:
+          name: Debounce delay
+          description: Cooldown delay in milliseconds after button actions to absorb duplicate Zigbee frames (0 disables cooldown).
+          default: 150
+          selector:
+            number:
+              min: 0
+              max: 1000
+              step: 25
+              unit_of_measurement: ms
+              mode: slider
+
+    #--- Section: Debugging --------------#
+    section_debugging:
+      name: Debugging
+      icon: mdi:bug-outline
+      description: Options for troubleshooting and debug logging in Home Assistant.
+      collapsed: true
+      input:
+        input_debug_enable:
+          name: Enable debugging
+          description: Enable detailed debug logging to the Home Assistant system log.
+          default: false
+          selector:
+            boolean: {}
+
+#-----------------------------------------------------------#
+#      Automation Execution & Mode
+#-----------------------------------------------------------#
+mode: single
+max_exceeded: silent
+
+trace:
+  stored_traces: 20
+
+#-----------------------------------------------------------#
+#      Trigger Variables
+#-----------------------------------------------------------#
+trigger_variables:
+  config_zha_device:               !input input_zha_device
+  config_button_1_double_enable:   !input input_button_1_double_enable
+  config_button_1_hold_loop:       !input input_button_1_hold_loop
+  config_button_1_hold_loop_delay: !input input_button_1_hold_loop_delay
+  config_button_2_double_enable:   !input input_button_2_double_enable
+  config_button_2_hold_loop:       !input input_button_2_hold_loop
+  config_button_2_hold_loop_delay: !input input_button_2_hold_loop_delay
+  config_double_press_delay:       !input input_double_press_delay
+  config_debounce_delay:           !input input_debounce_delay
+
+#-----------------------------------------------------------#
+#      Triggers
+#-----------------------------------------------------------#
+triggers:
+  - alias: "Event: ZHA Zigbee event received from target remote"
+    trigger: event
+    event_type: zha_event
+    event_data:
+      device_id: !input input_zha_device
+    id: trigger_zha_event
+
+#-----------------------------------------------------------#
+#      Variables
+#-----------------------------------------------------------#
+variables:
+  is_system_lifecycle_trigger: >-
+    {{ trigger is not defined or trigger is none or trigger.platform is none }}
+  trigger_device_id: "{{ trigger.event.data.device_id if trigger is defined and trigger is not none and trigger.event is defined and trigger.event.data is defined else '' }}"
+  trigger_command: "{{ trigger.event.data.command if trigger is defined and trigger is not none and trigger.event is defined and trigger.event.data is defined else '' }}"
+  trigger_cluster_id: "{{ (trigger.event.data.cluster_id | default(0)) | int(0) if trigger is defined and trigger is not none and trigger.event is defined and trigger.event.data is defined else 0 }}"
+
+#-----------------------------------------------------------#
+#      Conditions
+#-----------------------------------------------------------#
+conditions:
+  - alias: "Verify: Trigger is not system startup or reload"
+    condition: template
+    value_template: "{{ not is_system_lifecycle_trigger }}"
+  - alias: "Verify: Trigger has a valid event payload"
+    condition: template
+    value_template: "{{ trigger is defined and trigger is not none and trigger.platform | default('') == 'event' and trigger.event is defined }}"
+  - alias: "Verify: Command is not an attribute update"
+    condition: template
+    value_template: "{{ trigger_command not in ['attribute_updated', ''] }}"
+  - alias: "Verify: Custom conditions if enabled"
+    enabled: !input input_custom_conditions_enable
+    and: !input input_custom_conditions_conditions
+
+#-----------------------------------------------------------#
+#      Actions
+#-----------------------------------------------------------#
+actions:
+  #--- Context Variables ---#
+  - alias: "Variables: Resolve execution context, area, and press parameters"
+    variables:
+      debug_logger: "mj_ikea_rodret.{{ this.entity_id.split('.')[1] if this is not none and this.entity_id is defined else 'default' }}"
+      trigger_area_id: "{{ area_id(trigger_device_id) | default('', true) }}"
+      trigger_area_name: "{{ area_name(trigger_device_id) | default('', true) }}"
+      trigger_arguments: "{{ trigger.event.data.args | default([], true) }}"
+      trigger_parameters: "{{ trigger.event.data.params | default({}, true) }}"
+      move_mode: >-
+        {% if trigger_parameters is mapping and 'move_mode' in trigger_parameters %}
+          {{ trigger_parameters.move_mode }}
+        {% elif trigger_arguments is iterable and trigger_arguments | count > 0 %}
+          {{ trigger_arguments[0] }}
+        {% else %}
+          {{ -1 }}
+        {% endif %}
+
+  #--- Debug Logging ---#
+  - alias: "Log: Set logger debug level"
+    action: logger.set_level
+    enabled: !input input_debug_enable
+    data: "{{ {debug_logger: 'debug'} }}"
+
+  - alias: "Log: Log button press event"
+    action: system_log.write
+    enabled: !input input_debug_enable
+    data:
+      level: debug
+      logger: "{{ debug_logger }}"
+      message: "[Trigger] Device: {{ trigger_device_id }} | Area: {{ trigger_area_name }} | Cluster: {{ trigger_cluster_id }} | Command: {{ trigger_command }} | Move mode: {{ move_mode }}"
+
+  #--- Event Routing Logic ---#
+  - alias: "Logic: Route action according to command and parameters"
+    choose:
+      # =======================================================================
+      # BUTTON 1: Short press (on)
+      # =======================================================================
+      - alias: "Button 1: Short press"
+        conditions:
+          - alias: "Verify: Command is on or turn_on"
+            condition: template
+            value_template: "{{ trigger_command in ['on', 'turn_on'] }}"
+        sequence:
+          - alias: "Logic: Check if double press is enabled for button 1"
+            if:
+              - alias: "Verify: Double press is enabled"
+                condition: template
+                value_template: "{{ config_button_1_double_enable }}"
+            then:
+              - alias: "Wait: Await second press or timeout"
+                wait_for_trigger:
+                  - alias: "Event: Second on press received"
+                    trigger: event
+                    event_type: zha_event
+                    event_data:
+                      device_id: "{{ config_zha_device }}"
+                      command: "on"
+                  - alias: "Event: Second turn_on press received"
+                    trigger: event
+                    event_type: zha_event
+                    event_data:
+                      device_id: "{{ config_zha_device }}"
+                      command: "turn_on"
+                timeout:
+                  milliseconds: "{{ config_double_press_delay }}"
+                continue_on_timeout: true
+              - alias: "Logic: Select single or double press action"
+                if:
+                  - alias: "Verify: Second press was received"
+                    condition: template
+                    value_template: "{{ wait.trigger is not none }}"
+                then:
+                  - alias: "Log: Button 1 double press executed"
+                    action: system_log.write
+                    enabled: !input input_debug_enable
+                    data:
+                      level: debug
+                      logger: "{{ debug_logger }}"
+                      message: "[Action: Button 1 double press] Second press received within {{ config_double_press_delay }} ms"
+                  - alias: "Action: Button 1 double press"
+                    sequence: !input input_button_1_double
+                else:
+                  - alias: "Log: Button 1 single press executed after timeout"
+                    action: system_log.write
+                    enabled: !input input_debug_enable
+                    data:
+                      level: debug
+                      logger: "{{ debug_logger }}"
+                      message: "[Action: Button 1 single press] Wait timed out after {{ config_double_press_delay }} ms"
+                  - alias: "Action: Button 1 single press"
+                    sequence: !input input_button_1_single
+            else:
+              - alias: "Log: Button 1 single press executed immediately"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  level: debug
+                  logger: "{{ debug_logger }}"
+                  message: "[Action: Button 1 single press] Immediate execution"
+              - alias: "Action: Button 1 single press"
+                sequence: !input input_button_1_single
+          - alias: "Logic: Apply debounce cooldown if configured"
+            if:
+              - alias: "Verify: Debounce delay is greater than zero"
+                condition: template
+                value_template: "{{ config_debounce_delay | int(0) > 0 }}"
+            then:
+              - alias: "Wait: Debounce cooldown after button 1 press"
+                delay:
+                  milliseconds: "{{ config_debounce_delay }}"
+
+      # =======================================================================
+      # BUTTON 1: Hold (dim up)
+      # =======================================================================
+      - alias: "Button 1: Hold"
+        conditions:
+          - alias: "Verify: Command is move_with_on_off or move up"
+            condition: template
+            value_template: >-
+              {{ trigger_command in ['move_with_on_off', 'dim_up'] or (trigger_command == 'move' and (move_mode | int(-1)) == 0) }}
+        sequence:
+          - alias: "Log: Button 1 hold action started"
+            action: system_log.write
+            enabled: !input input_debug_enable
+            data:
+              level: debug
+              logger: "{{ debug_logger }}"
+              message: "[Action: Button 1 hold] Initial press received"
+          - alias: "Action: Button 1 initial hold action"
+            sequence: !input input_button_1_hold
+          - alias: "Logic: Evaluate hold repeat loop for button 1"
+            if:
+              - alias: "Verify: Hold repeat loop is enabled"
+                condition: template
+                value_template: "{{ config_button_1_hold_loop }}"
+            then:
+              - alias: "Repeat: Hold action while button 1 is held"
+                repeat:
+                  while:
+                    - alias: "Verify: Release has not occurred and iteration limit"
+                      condition: template
+                      value_template: >-
+                        {{ (wait is not defined or wait.trigger is none) and repeat.index <= 20 }}
+                  sequence:
+                    - alias: "Wait: Await release event or repeat delay timeout"
+                      wait_for_trigger:
+                        - alias: "Event: Stop with on off received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "stop_with_on_off"
+                        - alias: "Event: Stop command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "stop"
+                        - alias: "Event: On command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "on"
+                        - alias: "Event: Turn on command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "turn_on"
+                        - alias: "Event: Off command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "off"
+                        - alias: "Event: Turn off command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "turn_off"
+                        - alias: "Event: Move command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "move"
+                        - alias: "Event: Dim down command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "dim_down"
+                      timeout:
+                        seconds: "{{ config_button_1_hold_loop_delay | float(1.0) }}"
+                      continue_on_timeout: true
+                    - alias: "Logic: If timed out, repeat hold action; if released, execute release action"
+                      if:
+                        - alias: "Verify: Wait timed out (button still held)"
+                          condition: template
+                          value_template: "{{ wait.trigger is none }}"
+                      then:
+                        - alias: "Action: Repeat button 1 hold action"
+                          sequence: !input input_button_1_hold
+                      else:
+                        - alias: "Logic: Execute release action only on actual stop event"
+                          if:
+                            - alias: "Verify: Caught event is a stop release command"
+                              condition: template
+                              value_template: "{{ (wait.trigger.event.data.command | default('', true)) in ['stop', 'stop_with_on_off'] }}"
+                          then:
+                            - alias: "Log: Button 1 released during repeat loop"
+                              action: system_log.write
+                              enabled: !input input_debug_enable
+                              data:
+                                level: debug
+                                logger: "{{ debug_logger }}"
+                                message: "[Action: Button 1 release] Release event caught in loop"
+                            - alias: "Action: Button 1 release action"
+                              sequence: !input input_button_1_release
+
+      # =======================================================================
+      # BUTTON 2: Short press (off)
+      # =======================================================================
+      - alias: "Button 2: Short press"
+        conditions:
+          - alias: "Verify: Command is off or turn_off"
+            condition: template
+            value_template: "{{ trigger_command in ['off', 'turn_off'] }}"
+        sequence:
+          - alias: "Logic: Check if double press is enabled for button 2"
+            if:
+              - alias: "Verify: Double press is enabled"
+                condition: template
+                value_template: "{{ config_button_2_double_enable }}"
+            then:
+              - alias: "Wait: Await second press or timeout"
+                wait_for_trigger:
+                  - alias: "Event: Second off press received"
+                    trigger: event
+                    event_type: zha_event
+                    event_data:
+                      device_id: "{{ config_zha_device }}"
+                      command: "off"
+                  - alias: "Event: Second turn_off press received"
+                    trigger: event
+                    event_type: zha_event
+                    event_data:
+                      device_id: "{{ config_zha_device }}"
+                      command: "turn_off"
+                timeout:
+                  milliseconds: "{{ config_double_press_delay }}"
+                continue_on_timeout: true
+              - alias: "Logic: Select single or double press action"
+                if:
+                  - alias: "Verify: Second press was received"
+                    condition: template
+                    value_template: "{{ wait.trigger is not none }}"
+                then:
+                  - alias: "Log: Button 2 double press executed"
+                    action: system_log.write
+                    enabled: !input input_debug_enable
+                    data:
+                      level: debug
+                      logger: "{{ debug_logger }}"
+                      message: "[Action: Button 2 double press] Second press received within {{ config_double_press_delay }} ms"
+                  - alias: "Action: Button 2 double press"
+                    sequence: !input input_button_2_double
+                else:
+                  - alias: "Log: Button 2 single press executed after timeout"
+                    action: system_log.write
+                    enabled: !input input_debug_enable
+                    data:
+                      level: debug
+                      logger: "{{ debug_logger }}"
+                      message: "[Action: Button 2 single press] Wait timed out after {{ config_double_press_delay }} ms"
+                  - alias: "Action: Button 2 single press"
+                    sequence: !input input_button_2_single
+            else:
+              - alias: "Log: Button 2 single press executed immediately"
+                action: system_log.write
+                enabled: !input input_debug_enable
+                data:
+                  level: debug
+                  logger: "{{ debug_logger }}"
+                  message: "[Action: Button 2 single press] Immediate execution"
+              - alias: "Action: Button 2 single press"
+                sequence: !input input_button_2_single
+          - alias: "Logic: Apply debounce cooldown if configured"
+            if:
+              - alias: "Verify: Debounce delay is greater than zero"
+                condition: template
+                value_template: "{{ config_debounce_delay | int(0) > 0 }}"
+            then:
+              - alias: "Wait: Debounce cooldown after button 2 press"
+                delay:
+                  milliseconds: "{{ config_debounce_delay }}"
+
+      # =======================================================================
+      # BUTTON 2: Hold (dim down)
+      # =======================================================================
+      - alias: "Button 2: Hold"
+        conditions:
+          - alias: "Verify: Command is move down"
+            condition: template
+            value_template: >-
+              {{ trigger_command in ['dim_down'] or (trigger_command == 'move' and (move_mode | int(-1)) == 1) }}
+        sequence:
+          - alias: "Log: Button 2 hold action started"
+            action: system_log.write
+            enabled: !input input_debug_enable
+            data:
+              level: debug
+              logger: "{{ debug_logger }}"
+              message: "[Action: Button 2 hold] Initial press received"
+          - alias: "Action: Button 2 initial hold action"
+            sequence: !input input_button_2_hold
+          - alias: "Logic: Evaluate hold repeat loop for button 2"
+            if:
+              - alias: "Verify: Hold repeat loop is enabled"
+                condition: template
+                value_template: "{{ config_button_2_hold_loop }}"
+            then:
+              - alias: "Repeat: Hold action while button 2 is held"
+                repeat:
+                  while:
+                    - alias: "Verify: Release has not occurred and iteration limit"
+                      condition: template
+                      value_template: >-
+                        {{ (wait is not defined or wait.trigger is none) and repeat.index <= 20 }}
+                  sequence:
+                    - alias: "Wait: Await release event or repeat delay timeout"
+                      wait_for_trigger:
+                        - alias: "Event: Stop command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "stop"
+                        - alias: "Event: Stop with on off received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "stop_with_on_off"
+                        - alias: "Event: Off command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "off"
+                        - alias: "Event: Turn off command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "turn_off"
+                        - alias: "Event: On command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "on"
+                        - alias: "Event: Turn on command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "turn_on"
+                        - alias: "Event: Move with on off command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "move_with_on_off"
+                        - alias: "Event: Dim up command received"
+                          trigger: event
+                          event_type: zha_event
+                          event_data:
+                            device_id: "{{ config_zha_device }}"
+                            command: "dim_up"
+                      timeout:
+                        seconds: "{{ config_button_2_hold_loop_delay | float(1.0) }}"
+                      continue_on_timeout: true
+                    - alias: "Logic: If timed out, repeat hold action; if released, execute release action"
+                      if:
+                        - alias: "Verify: Wait timed out (button still held)"
+                          condition: template
+                          value_template: "{{ wait.trigger is none }}"
+                      then:
+                        - alias: "Action: Repeat button 2 hold action"
+                          sequence: !input input_button_2_hold
+                      else:
+                        - alias: "Logic: Execute release action only on actual stop event"
+                          if:
+                            - alias: "Verify: Caught event is a stop release command"
+                              condition: template
+                              value_template: "{{ (wait.trigger.event.data.command | default('', true)) in ['stop', 'stop_with_on_off'] }}"
+                          then:
+                            - alias: "Log: Button 2 released during repeat loop"
+                              action: system_log.write
+                              enabled: !input input_debug_enable
+                              data:
+                                level: debug
+                                logger: "{{ debug_logger }}"
+                                message: "[Action: Button 2 release] Release event caught in loop"
+                            - alias: "Action: Button 2 release action"
+                              sequence: !input input_button_2_release
+
+      # =======================================================================
+      # Standalone Release (when hold loop is disabled)
+      # =======================================================================
+      - alias: "Release: Button released"
+        conditions:
+          - alias: "Verify: Command is stop or stop_with_on_off"
+            condition: template
+            value_template: "{{ trigger_command in ['stop', 'stop_with_on_off'] }}"
+        sequence:
+          - alias: "Log: Standalone release received"
+            action: system_log.write
+            enabled: !input input_debug_enable
+            data:
+              level: debug
+              logger: "{{ debug_logger }}"
+              message: "[Action: Standalone release] Stop command received"
+          - alias: "Action: Execute release on button 1 or 2"
+            choose:
+              - alias: "Action: Execute button 1 release if stop with on off"
+                conditions:
+                  - alias: "Verify: Command is stop_with_on_off"
+                    condition: template
+                    value_template: "{{ trigger_command == 'stop_with_on_off' }}"
+                sequence: !input input_button_1_release
+            default: !input input_button_2_release
+
+    #--- Default Fallback ---#
+    default:
+      - alias: "Log: Unhandled event"
+        action: system_log.write
+        enabled: !input input_debug_enable
+        data:
+          level: debug
+          logger: "{{ debug_logger }}"
+          message: "[Default] Unhandled ZHA event: Command '{{ trigger_command }}' Cluster '{{ trigger_cluster_id }}'"

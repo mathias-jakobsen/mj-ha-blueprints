@@ -1,0 +1,696 @@
+#-----------------------------------------------------------#
+#      Blueprint - Reolink camera detection notification
+#      Author: mathias-jakobsen
+#-----------------------------------------------------------#
+
+blueprint:
+  name: "Reolink camera detection notification"
+  author: mathias-jakobsen
+  source_url: https://github.com/mathias-jakobsen/mj-ha-blueprints/blob/main/blueprints/automation/reolink_camera_detection_notification.yaml
+  description: |
+    ## Summary
+    Sends standalone actionable push notifications with camera snapshots when a Reolink camera motion or AI detection binary sensor triggers.
+
+    ## Key features
+    - Specialized for Reolink integration cameras and smart motion/AI detection sensors (motion, person, vehicle, animal, package).
+    - Configurable detection cooldown duration and arrival suppression window to prevent duplicate alerts when arriving home.
+    - Automatic camera stream resolution via device ID (prioritizes Clear high-definition stream over Balanced and Fluent streams).
+    - Automatic siren and floodlight entity resolution on the same Reolink device for zero-setup button action defaults.
+    - Captures a camera snapshot and attaches it to Android and iOS Companion App push notifications.
+    - Automatically notifies all registered Mobile App devices when no target recipients are specified.
+    - Up to three interactive action buttons with native `wait_for_trigger` response handling and automatic notification dismissal on press.
+
+    ## Requirements
+    - Home Assistant 2024.10.0 or newer.
+    - Reolink integration with detection binary sensors (for example `binary_sensor.driveway_camera_person`).
+    - Home Assistant Companion App (`mobile_app`) on Android or iOS for push notifications and interactive buttons.
+
+    ## Usage notes
+    - Select one or more Reolink motion or AI detection binary sensors as triggers.
+    - Leave target notification recipients empty to notify all registered Mobile App devices automatically.
+    - If button 1 or button 2 action sequences are left empty, the blueprint automatically turns on the camera's siren for button 1 and floodlight for button 2 when available on the device.
+    - Snapshots are written to `/config/www/snapshots/` and attached via `/local/snapshots/`. Ensure your Home Assistant `/config/www/` directory exists.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+
+  input:
+    section_trigger_settings:
+      name: Triggers
+      icon: mdi:camera-account
+      description: Target Reolink detection binary sensors and cooldown timer.
+      collapsed: false
+      input:
+        input_target_detection_sensors:
+          name: Reolink detection sensors
+          description: Select one or more Reolink detection binary sensors (such as person, motion, vehicle, animal, or package).
+          selector:
+            entity:
+              domain: binary_sensor
+              multiple: true
+          default: []
+        input_cooldown_duration:
+          name: Detection cooldown duration
+          description: Minimum duration in seconds to wait between notification dispatches to prevent duplicate alerts.
+          default: 60
+          selector:
+            number:
+              min: 0
+              max: 3600
+              step: 10
+              unit_of_measurement: "s"
+              mode: box
+
+    section_custom_triggers:
+      name: Custom triggers
+      icon: mdi:bell-plus
+      description: Additional triggers to evaluate for detection notifications.
+      collapsed: true
+      input:
+        input_custom_triggers:
+          name: Custom triggers
+          description: Additional triggers to include.
+          default: []
+          selector:
+            trigger: {}
+
+    section_arrival_settings:
+      name: Arrival suppression
+      icon: mdi:home-account
+      description: Notification suppression upon arriving home.
+      collapsed: false
+      input:
+        input_enable_arrival_suppression:
+          name: Suppress notifications on recent arrival
+          description: Suppress notification if a person or vehicle has arrived home within the suppression window.
+          default: true
+          selector:
+            boolean: {}
+        input_arrival_suppression_duration:
+          name: Arrival suppression duration
+          description: Time window in seconds after arriving home where camera notifications are suppressed.
+          default: 180
+          selector:
+            number:
+              min: 30
+              max: 900
+              step: 30
+              unit_of_measurement: "s"
+              mode: box
+        input_arrival_device_trackers:
+          name: Additional arrival device trackers (optional)
+          description: Optional device or vehicle trackers to monitor for arrival suppression.
+          default: []
+          selector:
+            entity:
+              domain: device_tracker
+              multiple: true
+
+    section_custom_conditions:
+      name: Custom conditions
+      icon: mdi:clipboard-check-multiple
+      description: Extra execution constraints and conditions.
+      collapsed: true
+      input:
+        input_custom_conditions_enable:
+          name: Enable custom conditions
+          description: Enable extra conditions that must be satisfied for actions to execute.
+          default: false
+          selector:
+            boolean: {}
+        input_custom_conditions_conditions:
+          name: Custom conditions
+          description: Conditions that must all be satisfied for notification dispatch.
+          default: []
+          selector:
+            condition: {}
+
+    section_snapshot_settings:
+      name: Snapshots
+      icon: mdi:camera-iris
+      description: Snapshot image capture for notification attachments.
+      collapsed: false
+      input:
+        input_enable_snapshot:
+          name: Enable snapshot attachment
+          description: Capture snapshot image from Reolink camera and attach it to the push notification.
+          default: true
+          selector:
+            boolean: {}
+
+    section_notification_settings:
+      name: Notifications
+      icon: mdi:bell-alert
+      description: Notification recipients, channels, critical alert priority, and click action URL.
+      collapsed: false
+      input:
+        input_target_notifier_entities:
+          name: Target notification recipients
+          description: Select target notification entities, devices, or areas. Leave empty to automatically notify all Mobile App devices.
+          default: {}
+          selector:
+            target:
+              entity:
+                domain: notify
+        input_notification_title:
+          name: Notification title
+          description: Title text displayed at the top of the push notification banner.
+          default: "Security - Camera detection"
+          selector:
+            text: {}
+        input_notification_message:
+          name: Notification message body
+          description: Optional custom message body text. Leave empty to automatically generate a message based on detection type and camera area.
+          default: ""
+          selector:
+            text: {}
+        input_notification_channel:
+          name: Notification channel
+          description: Android channel name or iOS notification category identifier.
+          default: security
+          selector:
+            select:
+              mode: dropdown
+              options:
+                - label: "Security & motion"
+                  value: security
+                - label: "Alarm & security (bypass DND)"
+                  value: alarm_stream
+                - label: "General"
+                  value: general
+        input_critical_alert:
+          name: Send as critical alert
+          description: Deliver notification with high priority bypassing silent or do not disturb modes.
+          default: true
+          selector:
+            boolean: {}
+        input_deep_link_url:
+          name: Click action URL (deep link)
+          description: Dashboard URL path or deep link opened when tapping the notification banner.
+          default: "/security"
+          selector:
+            text: {}
+        input_response_timeout:
+          name: Response timeout
+          description: Duration in seconds to wait for button interactions. Notification remains in tray even after timeout.
+          default: 900
+          selector:
+            number:
+              min: 30
+              max: 3600
+              step: 30
+              unit_of_measurement: "s"
+              mode: box
+
+    section_action_button_settings:
+      name: Action buttons
+      icon: mdi:gesture-tap-button
+      description: Interactive response buttons displayed on notifications.
+      collapsed: false
+      input:
+        input_action_1_title:
+          name: Button 1 label
+          description: Label for button 1 (defaults to Turn on siren). Leave empty to omit button.
+          default: "Turn on siren"
+          selector:
+            text: {}
+        input_action_1_sequence:
+          name: Button 1 action sequence
+          description: Action sequence executed when button 1 is pressed. Leave empty to automatically turn on the camera siren.
+          default: []
+          selector:
+            action: {}
+        input_action_2_title:
+          name: Button 2 label
+          description: Label for button 2 (defaults to Turn on floodlight). Leave empty to omit button.
+          default: "Turn on floodlight"
+          selector:
+            text: {}
+        input_action_2_sequence:
+          name: Button 2 action sequence
+          description: Action sequence executed when button 2 is pressed. Leave empty to automatically turn on the camera floodlight.
+          default: []
+          selector:
+            action: {}
+        input_action_3_title:
+          name: Button 3 label
+          description: Optional label for button 3. Leave empty to omit button.
+          default: ""
+          selector:
+            text: {}
+        input_action_3_sequence:
+          name: Button 3 action sequence
+          description: Action sequence executed when button 3 is pressed.
+          default: []
+          selector:
+            action: {}
+
+    section_debugging:
+      name: Debugging
+      icon: mdi:bug-outline
+      description: Options for troubleshooting and debug logging in Home Assistant.
+      collapsed: true
+      input:
+        input_debug_enable:
+          name: Enable debugging
+          description: Enable detailed debug logging to the Home Assistant system log.
+          default: false
+          selector:
+            boolean: {}
+
+#-----------------------------------------------------------#
+#      Automation Execution Logic
+#-----------------------------------------------------------#
+mode: parallel
+max: 10
+max_exceeded: silent
+
+trace:
+  stored_traces: 20
+
+#-----------------------------------------------------------#
+#      Trigger Variables
+#-----------------------------------------------------------#
+trigger_variables:
+  config_target_detection_sensors:     !input input_target_detection_sensors
+  config_cooldown_duration:            !input input_cooldown_duration
+  config_enable_arrival_suppression:   !input input_enable_arrival_suppression
+  config_arrival_suppression_duration: !input input_arrival_suppression_duration
+  config_arrival_device_trackers:      !input input_arrival_device_trackers
+  config_custom_conditions_enable:     !input input_custom_conditions_enable
+  config_enable_snapshot:              !input input_enable_snapshot
+  config_target_notifier_entities:     !input input_target_notifier_entities
+  config_notification_title:           !input input_notification_title
+  config_notification_message:         !input input_notification_message
+  config_notification_channel:         !input input_notification_channel
+  config_critical_alert:               !input input_critical_alert
+  config_deep_link_url:                !input input_deep_link_url
+  config_response_timeout:             !input input_response_timeout
+  config_action_1_title:               !input input_action_1_title
+  config_action_2_title:               !input input_action_2_title
+  config_action_3_title:               !input input_action_3_title
+  config_debug_enable:                 !input input_debug_enable
+
+#-----------------------------------------------------------#
+#      Triggers
+#-----------------------------------------------------------#
+triggers:
+  - alias: "Sensor: Reolink detection binary sensor state changes to on"
+    trigger: state
+    entity_id: !input input_target_detection_sensors
+    to: "on"
+    id: trigger_camera_detection
+  - triggers: !input input_custom_triggers
+
+#-----------------------------------------------------------#
+#      Variables
+#-----------------------------------------------------------#
+variables:
+  is_system_lifecycle_trigger: >-
+    {{ trigger is not defined or trigger is none or trigger.platform is none }}
+
+  is_recent_arrival: >-
+    {% if not config_enable_arrival_suppression %}
+      {{ false }}
+    {% else %}
+      {% set suppression_window = config_arrival_suppression_duration | float(180) %}
+      {% set is_recent = namespace(value=false) %}
+      {% for person_state in states.person %}
+        {% if person_state.state == 'home' %}
+          {% if (as_timestamp(now()) - as_timestamp(person_state.last_changed, 0)) <= suppression_window %}
+            {% set is_recent.value = true %}
+          {% endif %}
+        {% elif distance('zone.home', person_state.entity_id) | float(999) <= 0.15 and (as_timestamp(now()) - as_timestamp(person_state.last_updated, 0)) <= suppression_window %}
+          {% set is_recent.value = true %}
+        {% endif %}
+      {% endfor %}
+      {% set additional_trackers = config_arrival_device_trackers | default([], true) %}
+      {% for tracker_id in additional_trackers %}
+        {% set tracker_state = states[tracker_id] %}
+        {% if tracker_state is not none and tracker_state is defined %}
+          {% if tracker_state.state == 'home' %}
+            {% if (as_timestamp(now()) - as_timestamp(tracker_state.last_changed, 0)) <= suppression_window %}
+              {% set is_recent.value = true %}
+            {% endif %}
+          {% elif distance('zone.home', tracker_id) | float(999) <= 0.15 and (as_timestamp(now()) - as_timestamp(tracker_state.last_updated, 0)) <= suppression_window %}
+            {% set is_recent.value = true %}
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+      {{ is_recent.value }}
+    {% endif %}
+
+conditions:
+  - alias: "Verify: Trigger is not system startup or reload"
+    condition: template
+    value_template: "{{ not is_system_lifecycle_trigger }}"
+  - alias: "Verify: Cooldown period has elapsed since last detection notification"
+    condition: template
+    value_template: >-
+      {{ this is not defined or this.attributes.last_triggered is not defined or this.attributes.last_triggered is none or
+         (now() - this.attributes.last_triggered).total_seconds() >= (config_cooldown_duration | float(60)) }}
+  - alias: "Verify: Arrival suppression is not active"
+    condition: template
+    value_template: "{{ not (config_enable_arrival_suppression and (is_recent_arrival | bool(false))) }}"
+  - alias: "Verify: Custom conditions if enabled"
+    enabled: !input input_custom_conditions_enable
+    and: !input input_custom_conditions_conditions
+
+actions:
+  #--- Action Variables ---#
+  - alias: "Variables: Resolve camera, notification services, and action targets"
+    variables:
+      debug_logger: "mj_reolink_camera_detection_notification.{{ this.entity_id.split('.')[1] if this is not none and this.entity_id is defined else 'default' }}"
+      trigger_entity_id: "{{ trigger.entity_id if (trigger is defined and trigger is not none and trigger.entity_id is defined) else '' }}"
+      snapshot_filename: "reolink_detection_{{ (trigger_entity_id | replace('binary_sensor.', '')) if trigger_entity_id != '' else 'camera' }}.jpg"
+      resolved_snapshot_path: "/config/www/snapshots/{{ snapshot_filename }}"
+      resolved_snapshot_url: "/local/snapshots/{{ snapshot_filename }}?t={{ as_timestamp(now()) | int(0) }}"
+
+      # Resolve Reolink device ID and prioritized camera stream
+      reolink_device_id: "{{ device_id(trigger_entity_id) if trigger_entity_id != '' else '' }}"
+      device_camera_entities: >-
+        {% if reolink_device_id %}
+          {{ device_entities(reolink_device_id) | select('match', '^camera\\.') | list }}
+        {% else %}
+          []
+        {% endif %}
+      active_camera_entities: >-
+        {{ states.camera | selectattr('entity_id', 'in', device_camera_entities) | map(attribute='entity_id') | list }}
+      clear_stream_cameras: >-
+        {{ active_camera_entities | select('search', '_clear$|clear') | list }}
+      balanced_stream_cameras: >-
+        {{ active_camera_entities | select('search', '_balanced$|balanced') | list }}
+      resolved_reolink_camera: >-
+        {% if clear_stream_cameras | count > 0 %}
+          {{ clear_stream_cameras[0] }}
+        {% elif balanced_stream_cameras | count > 0 %}
+          {{ balanced_stream_cameras[0] }}
+        {% elif active_camera_entities | count > 0 %}
+          {{ active_camera_entities[0] }}
+        {% elif device_camera_entities | count > 0 %}
+          {{ device_camera_entities[0] }}
+        {% else %}
+          ''
+        {% endif %}
+
+      # Resolve Reolink siren and floodlight entities on the same device
+      device_siren_entities: >-
+        {% if reolink_device_id %}
+          {{ device_entities(reolink_device_id) | select('match', '^siren\\.') | list }}
+        {% else %}
+          []
+        {% endif %}
+      device_light_entities: >-
+        {% if reolink_device_id %}
+          {{ device_entities(reolink_device_id) | select('match', '^light\\.') | list }}
+        {% else %}
+          []
+        {% endif %}
+      floodlight_entities: >-
+        {{ device_light_entities | select('search', 'floodlight') | list }}
+      resolved_siren: >-
+        {{ device_siren_entities[0] if device_siren_entities | count > 0 else '' }}
+      resolved_floodlight: >-
+        {{ floodlight_entities[0] if floodlight_entities | count > 0 else (device_light_entities[0] if device_light_entities | count > 0 else '') }}
+
+      # Evaluate whether custom button sequences were provided
+      action_1_sequence: !input input_action_1_sequence
+      action_2_sequence: !input input_action_2_sequence
+      action_3_sequence: !input input_action_3_sequence
+      has_custom_action_1: "{{ action_1_sequence is list and action_1_sequence | count > 0 }}"
+      has_custom_action_2: "{{ action_2_sequence is list and action_2_sequence | count > 0 }}"
+      has_custom_action_3: "{{ action_3_sequence is list and action_3_sequence | count > 0 }}"
+      has_button_1: "{{ (config_action_1_title | default('', true) | trim != '') and (has_custom_action_1 or resolved_siren != '') }}"
+      has_button_2: "{{ (config_action_2_title | default('', true) | trim != '') and (has_custom_action_2 or resolved_floodlight != '') }}"
+      has_button_3: "{{ (config_action_3_title | default('', true) | trim != '') and has_custom_action_3 }}"
+
+      # Unique action identifiers and tag for this detection event
+      unique_context_token: "{{ (context.id | default('reolink', true)) ~ '_' ~ (as_timestamp(now()) | int(0)) }}"
+      notification_tag_id: "reolink_detection_{{ unique_context_token }}"
+      action_1_key: "REOLINK_ACTION_1_{{ unique_context_token }}"
+      action_2_key: "REOLINK_ACTION_2_{{ unique_context_token }}"
+      action_3_key: "REOLINK_ACTION_3_{{ unique_context_token }}"
+
+      notification_actions: >-
+        {% set buttons = namespace(items=[]) %}
+        {% if has_button_1 %}
+          {% set buttons.items = buttons.items + [{'action': action_1_key, 'title': config_action_1_title | trim}] %}
+        {% endif %}
+        {% if has_button_2 %}
+          {% set buttons.items = buttons.items + [{'action': action_2_key, 'title': config_action_2_title | trim}] %}
+        {% endif %}
+        {% if has_button_3 %}
+          {% set buttons.items = buttons.items + [{'action': action_3_key, 'title': config_action_3_title | trim}] %}
+        {% endif %}
+        {{ buttons.items }}
+
+      # Dynamic notification message resolution
+      notification_message: >-
+        {% set custom_message = config_notification_message | default('', true) | trim %}
+        {% if custom_message != '' %}
+          {{ custom_message }}
+        {% else %}
+          {% set detection_type = 'Person' if 'person' in trigger_entity_id else ('Vehicle' if 'vehicle' in trigger_entity_id else ('Animal' if 'animal' in trigger_entity_id else ('Package' if 'package' in trigger_entity_id else 'Motion'))) %}
+          {% set location = area_name(trigger_entity_id) | default(state_attr(trigger_entity_id, 'friendly_name') | default('camera'), true) if trigger_entity_id != '' else 'camera' %}
+          {{ detection_type }} detected at {{ location }}.
+        {% endif %}
+
+      # Resolve target notify actions (maps mobile_app entities to notify.mobile_app_* actions)
+      resolved_notify_actions: >-
+        {% set raw_items = namespace(list=[]) %}
+        {% if config_target_notifier_entities is mapping %}
+          {% if config_target_notifier_entities.entity_id is defined and config_target_notifier_entities.entity_id %}
+            {% set raw_items.list = raw_items.list + ([config_target_notifier_entities.entity_id] if config_target_notifier_entities.entity_id is string else config_target_notifier_entities.entity_id) %}
+          {% endif %}
+          {% if config_target_notifier_entities.device_id is defined and config_target_notifier_entities.device_id %}
+            {% for target_device_id in ([config_target_notifier_entities.device_id] if config_target_notifier_entities.device_id is string else config_target_notifier_entities.device_id) %}
+              {% set raw_items.list = raw_items.list + (device_entities(target_device_id) | select('match', '^notify\\.') | list) %}
+            {% endfor %}
+          {% endif %}
+          {% if config_target_notifier_entities.area_id is defined and config_target_notifier_entities.area_id %}
+            {% for target_area_id in ([config_target_notifier_entities.area_id] if config_target_notifier_entities.area_id is string else config_target_notifier_entities.area_id) %}
+              {% set raw_items.list = raw_items.list + (area_entities(target_area_id) | select('match', '^notify\\.') | list) %}
+            {% endfor %}
+          {% endif %}
+          {% if config_target_notifier_entities.floor_id is defined and config_target_notifier_entities.floor_id %}
+            {% for target_floor_id in ([config_target_notifier_entities.floor_id] if config_target_notifier_entities.floor_id is string else config_target_notifier_entities.floor_id) %}
+              {% set raw_items.list = raw_items.list + (floor_entities(target_floor_id) | select('match', '^notify\\.') | list) %}
+            {% endfor %}
+          {% endif %}
+          {% if config_target_notifier_entities.label_id is defined and config_target_notifier_entities.label_id %}
+            {% for target_label_id in ([config_target_notifier_entities.label_id] if config_target_notifier_entities.label_id is string else config_target_notifier_entities.label_id) %}
+              {% set label_notify = (label_entities(target_label_id) + (label_devices(target_label_id) | map('device_entities') | select('iterable') | sum(start=[]) | list) + (label_areas(target_label_id) | map('area_entities') | select('iterable') | sum(start=[]) | list)) | select('match', '^notify\\.') | list %}
+              {% set raw_items.list = raw_items.list + label_notify %}
+            {% endfor %}
+          {% endif %}
+        {% elif config_target_notifier_entities is list and config_target_notifier_entities | count > 0 %}
+          {% set raw_items.list = config_target_notifier_entities %}
+        {% elif config_target_notifier_entities is string and config_target_notifier_entities | trim != '' %}
+          {% set raw_items.list = [config_target_notifier_entities] %}
+        {% endif %}
+
+        {% if raw_items.list | count == 0 %}
+          {% set mobile_notifiers = namespace(items=[]) %}
+          {% for notify_state in states.notify %}
+            {% set entry_id = config_entry_id(notify_state.entity_id) %}
+            {% set integration_domain = config_entry_attr(entry_id, 'domain') if entry_id else '' %}
+            {% if integration_domain == 'mobile_app' or notify_state.entity_id.startswith('notify.mobile_app_') %}
+              {% set mobile_notifiers.items = mobile_notifiers.items + [notify_state.entity_id] %}
+            {% endif %}
+          {% endfor %}
+          {% set raw_items.list = mobile_notifiers.items %}
+        {% endif %}
+
+        {% set action_list = namespace(items=[]) %}
+        {% for raw_target in raw_items.list | unique %}
+          {% set entity_clean = raw_target if raw_target.startswith('notify.') else ('notify.' ~ raw_target) %}
+          {% set entry_id = config_entry_id(entity_clean) %}
+          {% set integration_domain = config_entry_attr(entry_id, 'domain') if entry_id else '' %}
+          {% set object_id = entity_clean | replace('notify.', '') %}
+          {% if integration_domain == 'mobile_app' or object_id.startswith('mobile_app_') %}
+            {% set clean_object_id = object_id | replace('mobile_app_', '') %}
+            {% set action_name = 'notify.mobile_app_' ~ clean_object_id %}
+          {% else %}
+            {% set action_name = 'notify.' ~ object_id %}
+          {% endif %}
+          {% if action_name not in action_list.items %}
+            {% set action_list.items = action_list.items + [action_name] %}
+          {% endif %}
+        {% endfor %}
+        {{ action_list.items }}
+
+      has_snapshot_image: "{{ config_enable_snapshot and resolved_reolink_camera != '' }}"
+      notification_data_payload: >-
+        {% set payload = namespace(dict={
+          'channel': config_notification_channel | default('security', true),
+          'tag': notification_tag_id,
+          'ttl': 0,
+          'priority': 'high',
+          'importance': 'high'
+        }) %}
+        {% if config_critical_alert | bool(true) %}
+          {% set payload.dict = dict(payload.dict, push={'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}, 'interruption-level': 'critical'}) %}
+        {% else %}
+          {% set payload.dict = dict(payload.dict, push={'interruption-level': 'time-sensitive'}) %}
+        {% endif %}
+        {% if config_deep_link_url | default('', true) | trim != '' %}
+          {% set payload.dict = dict(payload.dict, clickAction=config_deep_link_url, url=config_deep_link_url) %}
+        {% endif %}
+        {% if has_snapshot_image %}
+          {% set payload.dict = dict(payload.dict, image=resolved_snapshot_url, attachment={'url': resolved_snapshot_url}) %}
+        {% endif %}
+        {% if notification_actions | count > 0 %}
+          {% set payload.dict = dict(payload.dict, actions=notification_actions) %}
+        {% endif %}
+        {{ payload.dict }}
+
+  #--- Debug Logging ---#
+  - alias: "Log: Configure debug logging level"
+    action: logger.set_level
+    enabled: !input input_debug_enable
+    data: "{{ {debug_logger: 'debug'} }}"
+
+  - alias: "Log: Log detection notification dispatch"
+    action: system_log.write
+    enabled: !input input_debug_enable
+    data:
+      level: debug
+      logger: "{{ debug_logger }}"
+      message: "[Trigger] Sensor: {{ trigger_entity_id | default('none', true) }} | Camera: {{ resolved_reolink_camera }} | Targets: {{ resolved_notify_actions | count }}"
+
+  #--- Snapshot Capture ---#
+  - alias: "Logic: Evaluate camera snapshot requirement and capture image"
+    if:
+      - alias: "Verify: Snapshot attachment is enabled and resolved camera exists"
+        condition: template
+        value_template: "{{ has_snapshot_image }}"
+    then:
+      - alias: "Camera: Capture snapshot from resolved Reolink camera"
+        action: camera.snapshot
+        continue_on_error: true
+        target:
+          entity_id: "{{ resolved_reolink_camera }}"
+        data:
+          filename: "{{ resolved_snapshot_path }}"
+      - alias: "Wait: 2 seconds for snapshot image file to be saved to disk"
+        delay:
+          seconds: 2
+
+  #--- Dispatch Push Notifications ---#
+  - alias: "Notification: Dispatch security push notification to all resolved targets"
+    repeat:
+      for_each: "{{ resolved_notify_actions }}"
+      sequence:
+        - alias: "Notification: Send push notification to target device"
+          action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            title: "{{ config_notification_title }}"
+            message: "{{ notification_message }}"
+            data: "{{ notification_data_payload }}"
+
+  #--- Wait for Interactive Button Response ---#
+  - alias: "Logic: Wait for interactive button response if action buttons are enabled"
+    if:
+      - alias: "Verify: At least one interactive action button was attached"
+        condition: template
+        value_template: "{{ notification_actions | count > 0 and resolved_notify_actions | count > 0 }}"
+    then:
+      - alias: "Wait: Await user button tap, notification dismissal, or timeout"
+        wait_for_trigger:
+          - alias: "Event: Button 1 pressed"
+            trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_1_key }}"
+          - alias: "Event: Button 2 pressed"
+            trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_2_key }}"
+          - alias: "Event: Button 3 pressed"
+            trigger: event
+            event_type: mobile_app_notification_action
+            event_data:
+              action: "{{ action_3_key }}"
+          - alias: "Event: Notification dismissed"
+            trigger: event
+            event_type: mobile_app_notification_cleared
+            event_data:
+              tag: "{{ notification_tag_id }}"
+        timeout:
+          seconds: "{{ config_response_timeout | int(900) }}"
+        continue_on_timeout: true
+
+      - alias: "Logic: Execute selected action button sequence"
+        if:
+          - alias: "Verify: An interactive notification button was pressed"
+            condition: template
+            value_template: "{{ wait.trigger is not none and wait.trigger.event.event_type == 'mobile_app_notification_action' }}"
+        then:
+          - alias: "Logic: Route button action sequence"
+            choose:
+              - alias: "Button 1: Execute custom action or default camera siren"
+                conditions:
+                  - alias: "Verify: Button 1 was pressed"
+                    condition: template
+                    value_template: "{{ wait.trigger.event.data.action == action_1_key }}"
+                sequence:
+                  - alias: "Logic: Run custom button 1 sequence or fallback siren"
+                    if:
+                      - alias: "Verify: Custom button 1 sequence is configured"
+                        condition: template
+                        value_template: "{{ has_custom_action_1 }}"
+                    then:
+                      - alias: "Action: Execute custom button 1 sequence"
+                        sequence: !input input_action_1_sequence
+                    else:
+                      - alias: "Siren: Turn on resolved Reolink camera siren"
+                        action: siren.turn_on
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ resolved_siren }}"
+
+              - alias: "Button 2: Execute custom action or default camera floodlight"
+                conditions:
+                  - alias: "Verify: Button 2 was pressed"
+                    condition: template
+                    value_template: "{{ wait.trigger.event.data.action == action_2_key }}"
+                sequence:
+                  - alias: "Logic: Run custom button 2 sequence or fallback floodlight"
+                    if:
+                      - alias: "Verify: Custom button 2 sequence is configured"
+                        condition: template
+                        value_template: "{{ has_custom_action_2 }}"
+                    then:
+                      - alias: "Action: Execute custom button 2 sequence"
+                        sequence: !input input_action_2_sequence
+                    else:
+                      - alias: "Lighting: Turn on resolved Reolink camera floodlight"
+                        action: light.turn_on
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ resolved_floodlight }}"
+
+              - alias: "Button 3: Execute custom action sequence"
+                conditions:
+                  - alias: "Verify: Button 3 was pressed"
+                    condition: template
+                    value_template: "{{ wait.trigger.event.data.action == action_3_key }}"
+                sequence:
+                  - alias: "Action: Execute custom button 3 sequence"
+                    sequence: !input input_action_3_sequence
+
+          - alias: "Notification: Clear notification on all target devices after button press"
+            repeat:
+              for_each: "{{ resolved_notify_actions }}"
+              sequence:
+                - alias: "Notification: Dismiss notification on target device"
+                  action: "{{ repeat.item }}"
+                  continue_on_error: true
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ notification_tag_id }}"
+                      ttl: 0
+                      priority: high
