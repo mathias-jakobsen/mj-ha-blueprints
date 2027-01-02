@@ -1,10 +1,10 @@
 #-----------------------------------------------------------#
-#      Blueprint - IKEA RODRET E2201 wireless dimmer
+#      Blueprint - MJ - Device - IKEA RODRET E2201 wireless dimmer
 #      Author: mathias-jakobsen
 #-----------------------------------------------------------#
 
 blueprint:
-  name: "IKEA RODRET E2201 wireless dimmer"
+  name: "MJ - Device - IKEA RODRET E2201 wireless dimmer"
   author: mathias-jakobsen
   source_url: https://github.com/mathias-jakobsen/mj-ha-blueprints/blob/main/blueprints/automation/ikea_rodret_e2201.yaml
   description: |

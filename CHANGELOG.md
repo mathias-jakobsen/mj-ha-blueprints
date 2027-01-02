@@ -2,6 +2,12 @@
 
 All notable changes to this repository are documented in this file.
 
+## [2027-01-02]
+
+### Improved
+- **MJ - System - Automation reload listener**: Removed the hardcoded `reload` default label from `input_target_reload` and `input_target_startup` (now `default: {}`) so new users start with clean empty target pickers without assuming a `reload` label exists, while remaining 100 % non-breaking for existing automations and Blueprints Updater.
+- **Unified blueprint naming**: Standardized display titles across all standalone blueprints to `MJ - <Category> - <Title>` (`MJ - Device - IKEA RODRET E2201 wireless dimmer`, `MJ - Security - Reolink camera detection notification`, and `MJ - System - Automation reload listener`) with zero path or input breaking changes.
+
 ## [2026-12-30]
 
 ### Fixed

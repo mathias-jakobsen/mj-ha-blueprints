@@ -44,7 +44,7 @@ PROPER_NOUN_ALLOWLIST = {
     "Home", "Assistant", "Blueprints", "IKEA", "RODRET", "E2201", "ZHA",
     "Zigbee", "Reolink", "GitHub", "HACS", "YAML", "MIT", "LED", "LEDs",
     "Android", "iOS", "AI", "UI", "URL", "CI", "Updater", "Companion",
-    "App", "My", "Re-import",
+    "App", "My", "Re-import", "MJ",
 }
 
 REQUIRED_README_SECTIONS = [
@@ -82,18 +82,20 @@ def iter_inputs(input_map: dict[str, object]) -> dict[str, dict[str, object]]:
 
 
 def check_sentence_case_heading(heading_text: str) -> bool:
-    """Verify Sentence case for a Markdown heading (after stripping hashes)."""
+    """Verify Sentence case (per segment separated by ' - ', ': ', or ' / ') for a Markdown heading."""
     clean = re.sub(r"`[^`]+`", "", heading_text).strip()
-    words = [w.strip("():,.-/") for w in clean.split() if w.strip("():,.-/")]
-    if not words:
-        return True
-    for word in words[1:]:
-        if word in PROPER_NOUN_ALLOWLIST:
+    segments = [seg.strip() for seg in re.split(r"\s+-\s+|:\s+|\s+/\s+", clean) if seg.strip()]
+    for segment in segments:
+        words = [w.strip("():,.-/") for w in segment.split() if w.strip("():,.-/")]
+        if not words:
             continue
-        if word.isupper() and len(word) <= 5:
-            continue
-        if word[0].isupper():
-            return False
+        for word in words[1:]:
+            if word in PROPER_NOUN_ALLOWLIST:
+                continue
+            if word.isupper() and len(word) <= 5:
+                continue
+            if word[0].isupper():
+                return False
     return True
 
 

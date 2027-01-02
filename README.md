@@ -9,9 +9,9 @@ Standalone, reusable Home Assistant automation blueprints designed for everyday 
 
 | Blueprint | Domain | Requirements | Import |
 | :--- | :--- | :--- | :--- |
-| [IKEA RODRET E2201 wireless dimmer](#ikea-rodret-e2201-wireless-dimmer) | Automation | ZHA, HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fikea_rodret_e2201.yaml) |
-| [Automation reload listener](#automation-reload-listener) | Automation | HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fautomation_reload_listener.yaml) |
-| [Reolink camera detection notification](#reolink-camera-detection-notification) | Automation | Reolink, Mobile App, HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Freolink_camera_detection_notification.yaml) |
+| [MJ - Device - IKEA RODRET E2201 wireless dimmer](#mj---device---ikea-rodret-e2201-wireless-dimmer) | Automation | ZHA, HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fikea_rodret_e2201.yaml) |
+| [MJ - Security - Reolink camera detection notification](#mj---security---reolink-camera-detection-notification) | Automation | Reolink, Mobile App, HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Freolink_camera_detection_notification.yaml) |
+| [MJ - System - Automation reload listener](#mj---system---automation-reload-listener) | Automation | HA 2024.10+ | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmathias-jakobsen%2Fmj-ha-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fautomation_reload_listener.yaml) |
 
 ## Installation and updates
 
@@ -39,7 +39,7 @@ Every blueprint in this repository includes a stable canonical `source_url` poin
 
 ## Included blueprints
 
-### IKEA RODRET E2201 wireless dimmer
+### MJ - Device - IKEA RODRET E2201 wireless dimmer
 
 File: [`blueprints/automation/ikea_rodret_e2201.yaml`](blueprints/automation/ikea_rodret_e2201.yaml)
 
@@ -49,7 +49,7 @@ Controls both buttons (`I` / on / dim up and `O` / off / dim down) on an IKEA RO
 - Includes stateless debounce filtering to absorb duplicate Zigbee frames and top-level device filtering to avoid unrelated ZHA event contention.
 - Exports `trigger_device_id`, `trigger_area_id`, and `trigger_area_name` for use inside button actions.
 
-### Automation reload listener
+### MJ - System - Automation reload listener
 
 File: [`blueprints/automation/automation_reload_listener.yaml`](blueprints/automation/automation_reload_listener.yaml)
 
@@ -59,7 +59,7 @@ Centralizes Home Assistant startup, automation reload, and automation turn-on li
 - Optionally triggers target automations when they are turned back on via `automation.turn_on` or `automation.toggle`.
 - Waits for a configurable settle delay on Home Assistant startup and injects `lifecycle_source` (`startup` or `reload`) into downstream automations.
 
-### Reolink camera detection notification
+### MJ - Security - Reolink camera detection notification
 
 File: [`blueprints/automation/reolink_camera_detection_notification.yaml`](blueprints/automation/reolink_camera_detection_notification.yaml)
 

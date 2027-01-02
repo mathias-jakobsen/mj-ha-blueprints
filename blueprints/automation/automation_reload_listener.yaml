@@ -1,10 +1,10 @@
 #-----------------------------------------------------------#
-#      Blueprint - Automation reload listener
+#      Blueprint - MJ - System - Automation reload listener
 #      Author: mathias-jakobsen
 #-----------------------------------------------------------#
 
 blueprint:
-  name: "Automation reload listener"
+  name: "MJ - System - Automation reload listener"
   author: mathias-jakobsen
   source_url: https://github.com/mathias-jakobsen/mj-ha-blueprints/blob/main/blueprints/automation/automation_reload_listener.yaml
   description: |
@@ -25,7 +25,7 @@ blueprint:
     - Home Assistant 2024.10.0 or newer.
 
     ## Usage notes
-    - The recommended standard configuration targets automations with a `reload` label for both reload and startup.
+    - Select target automations, areas, floors, devices, or labels for reload and startup (for example, create a `reload` label and assign it to stateful automations you want re-synchronized automatically).
     - When direct trigger is invoked, downstream automations evaluate their top-level conditions natively and can detect lifecycle runs via `trigger is not defined or trigger is none or trigger.platform is none`.
   domain: automation
   homeassistant:
@@ -42,9 +42,7 @@ blueprint:
         input_target_reload:
           name: Target automations for reload
           description: Select specific target automations, areas, floors, devices, or labels to monitor for reload events.
-          default:
-            label_id:
-              - reload
+          default: {}
           selector:
             target:
               entity:
@@ -100,9 +98,7 @@ blueprint:
         input_target_startup:
           name: Target automations for startup
           description: Select specific target automations, areas, floors, devices, or labels to trigger when Home Assistant starts up.
-          default:
-            label_id:
-              - reload
+          default: {}
           selector:
             target:
               entity:
